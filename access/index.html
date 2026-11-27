@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="gas-auth.js"></script>
+<title>アクセス管理</title>
+<style>
+  :root{--bg:#f4f7fb;--card:#fff;--tx:#1b2430;--sub:#5d6b7c;--ac:#0b6bcb;--bd:#d8e0ea;--ok:#1a8a4a;--ng:#c0392b;--chip:#e8f1fb}
+  @media(prefers-color-scheme:dark){:root{--bg:#0f1722;--card:#18222f;--tx:#e8edf3;--sub:#9aa8b8;--ac:#5aa7f0;--bd:#2c3a49;--ok:#4cc27f;--ng:#ef6b5c;--chip:#1d2f42}}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--tx);font-family:"Hiragino Sans","Noto Sans JP",sans-serif;line-height:1.7}
+  main{max-width:720px;margin:0 auto;padding:20px 16px 60px}
+  h1{font-size:1.3rem;margin:8px 0 4px} .lead{color:var(--sub);font-size:.9rem;margin:0 0 18px}
+  .card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px;margin-bottom:14px}
+  h2{font-size:1rem;margin:0 0 10px}
+  label{display:block;font-size:.85rem;color:var(--sub);margin:10px 0 4px}
+  input[type=email],input[type=text]{width:100%;padding:12px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font:inherit}
+  .chk{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:.9rem;color:var(--tx)} .chk input{width:18px;height:18px}
+  button{font:inherit;cursor:pointer;border-radius:10px;border:0;padding:11px 18px}
+  .main{background:var(--ac);color:#fff;font-weight:700;margin-top:14px;width:100%}
+  .del{background:transparent;color:var(--ng);border:1px solid var(--ng);padding:6px 12px;font-size:.8rem}
+  .row{display:flex;align-items:center;gap:10px;padding:11px 0;border-top:1px solid var(--bd)} .row:first-of-type{border-top:0}
+  .info{flex:1;min-width:0} .em{word-break:break-all;font-weight:600;font-size:.92rem} .nm{font-size:.8rem;color:var(--sub)}
+  .badge{display:inline-block;background:var(--chip);color:var(--ac);border-radius:100px;padding:1px 9px;font-size:.72rem;margin-left:6px;font-weight:700}
+  .msg{padding:12px 14px;border-radius:10px;font-size:.88rem;margin-bottom:14px;display:none}
+  .msg.ok{display:block;background:#1a8a4a1a;color:var(--ok);border:1px solid var(--ok)} .msg.ng{display:block;background:#c0392b14;color:var(--ng);border:1px solid var(--ng)}
+  .note{font-size:.8rem;color:var(--sub)} .count{font-size:.8rem;color:var(--sub);margin-left:6px;font-weight:400}
+  .prop{font-size:.85rem;color:var(--sub);word-break:break-all}
+</style>
+</head>
+<body><main>
+  <h1>アクセス管理</h1>
+  <p class="lead">ログインを許可するGoogleアカウントを登録します。管理者だけが操作できます。</p>
+  <div id="msg" class="msg"></div>
+
+  <div class="card" id="listCard" style="display:none">
+    <h2>許可されているアカウント<span class="count" id="cnt"></span></h2>
+    <div id="rows"></div>
+    <p class="note" style="margin:12px 0 0">登録・削除は、各アプリに反映されるまで最大1分ほどかかります。自分自身は削除できません。</p>
+  </div>
+
+  <div class="card" id="addCard" style="display:none">
+    <h2>アカウントを追加</h2>
+    <label for="em">メールアドレス（Googleアカウント）</label>
+    <input id="em" type="email" inputmode="email" autocomplete="off" placeholder="example@gmail.com">
+    <label for="nm">名前（任意・わかりやすい呼び名）</label>
+    <input id="nm" type="text" autocomplete="off" placeholder="例：山田 太郎（旭川）">
+    <label class="chk"><input id="adm" type="checkbox"> 管理者にする（この画面を操作できる人）</label>
+    <button class="main" id="addBtn">追加する</button>
+  </div>
+
+  <div class="card" id="propCard" style="display:none">
+    <h2>GASの設定にあるアカウント</h2>
+    <p class="note" style="margin-top:0">Apps Scriptのスクリプト プロパティに直接登録されているアカウントです。ここでは変更できません。</p>
+    <div class="prop" id="prop"></div>
+  </div>
+</main>
+<script>
+(function(){
+  var GAS = 'https://script.google.com/macros/s/AKfycbzzgwCPn7IFOo92J7GoY5p3oYY0pMILkWj4CiOLqsYBmOpYw-9XWRWuIZsQhv1GJFo6vA/exec';
+  var $ = function(id){ return document.getElementById(id); };
+  function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function say(text, ok){ var m = $('msg'); m.textContent = text; m.className = 'msg ' + (ok ? 'ok' : 'ng'); if (ok) setTimeout(function(){ m.className = 'msg'; }, 4000); }
+  async function call(params){
+    var res = await fetch(GAS + '?' + new URLSearchParams(params).toString());
+    return res.json();
+  }
+  var me = '';
+  function render(d){
+    me = d.me || me;
+    var rows = d.rows || [];
+    $('listCard').style.display = 'block'; $('addCard').style.display = 'block';
+    $('cnt').textContent = rows.length + '件';
+    $('rows').innerHTML = rows.length ? rows.map(function(r){
+      var self = r.email === me;
+      return '<div class="row"><div class="info"><div class="em">' + esc(r.email) + (r.role === '管理者' ? '<span class="badge">管理者</span>' : '') + (self ? '<span class="badge">あなた</span>' : '') + '</div>'
+        + (r.name ? '<div class="nm">' + esc(r.name) + '</div>' : '') + '</div>'
+        + (self ? '' : '<button class="del" data-e="' + esc(r.email) + '">削除</button>') + '</div>';
+    }).join('') : '<p class="note">まだ登録がありません。下のフォームから追加してください。</p>';
+    var props = (d.propEmails || []).concat((d.propAdmins || []).map(function(x){ return x + '（管理者）'; }));
+    $('propCard').style.display = props.length ? 'block' : 'none';
+    $('prop').innerHTML = props.map(esc).join('<br>');
+    if (!d.sheetReady) say('許可リスト用のスプレッドシートが未設定です。スクリプト プロパティ ACL_SHEET_ID を登録してください。', false);
+  }
+  async function load(){
+    try {
+      var j = await call({ action: 'acl_list' });
+      if (j.status === 'success') { render(j.data); return; }
+      if (j.error === 'not_admin') say('このアカウントは管理者ではありません。管理者に依頼してください。', false);
+      else say('取得に失敗しました：' + (j.message || j.error || ''), false);
+    } catch (e) { say('通信に失敗しました。時間をおいてもう一度お試しください。', false); }
+  }
+  $('addBtn').onclick = async function(){
+    var email = $('em').value.trim();
+    if (!email) { say('メールアドレスを入力してください。', false); return; }
+    this.disabled = true;
+    try {
+      var j = await call({ action: 'acl_add', email: email, name: $('nm').value.trim(), role: $('adm').checked ? '管理者' : '' });
+      if (j.status === 'success') { render(j.data); $('em').value = ''; $('nm').value = ''; $('adm').checked = false; say(email + ' を登録しました。', true); }
+      else say(j.message || '登録に失敗しました。', false);
+    } catch (e) { say('通信に失敗しました。', false); }
+    this.disabled = false;
+  };
+  $('rows').onclick = async function(ev){
+    var b = ev.target.closest('.del'); if (!b) return;
+    var email = b.getAttribute('data-e');
+    if (!confirm(email + ' を削除します。このアカウントはログインできなくなります。よろしいですか？')) return;
+    b.disabled = true;
+    try {
+      var j = await call({ action: 'acl_remove', email: email });
+      if (j.status === 'success') { render(j.data); say(email + ' を削除しました。', true); }
+      else { say(j.message || '削除に失敗しました。', false); b.disabled = false; }
+    } catch (e) { say('通信に失敗しました。', false); b.disabled = false; }
+  };
+  load();
+})();
+</script>
+</body></html>
