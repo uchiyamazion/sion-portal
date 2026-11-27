@@ -19,6 +19,7 @@
   .chk{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:.9rem;color:var(--tx)} .chk input{width:18px;height:18px}
   button{font:inherit;cursor:pointer;border-radius:10px;border:0;padding:11px 18px}
   .main{background:var(--ac);color:#fff;font-weight:700;margin-top:14px;width:100%}
+  .ok{background:var(--ok);color:#fff;padding:6px 12px;font-size:.8rem;font-weight:700}
   .del{background:transparent;color:var(--ng);border:1px solid var(--ng);padding:6px 12px;font-size:.8rem}
   .row{display:flex;align-items:center;gap:10px;padding:11px 0;border-top:1px solid var(--bd)} .row:first-of-type{border-top:0}
   .info{flex:1;min-width:0} .em{word-break:break-all;font-weight:600;font-size:.92rem} .nm{font-size:.8rem;color:var(--sub)}
@@ -33,6 +34,12 @@
   <h1>アクセス管理</h1>
   <p class="lead">ログインを許可するGoogleアカウントを登録します。管理者だけが操作できます。</p>
   <div id="msg" class="msg"></div>
+
+  <div class="card" id="pendCard" style="display:none;border-color:var(--ac)">
+    <h2>承認待ちの申請<span class="count" id="pcnt"></span></h2>
+    <div id="pend"></div>
+    <p class="note" style="margin:12px 0 0">承認すると、そのアカウントがログインできるようになります。心当たりのない申請は「却下」してください。</p>
+  </div>
 
   <div class="card" id="listCard" style="display:none">
     <h2>許可されているアカウント<span class="count" id="cnt"></span></h2>
@@ -71,6 +78,14 @@
     me = d.me || me;
     var rows = d.rows || [];
     $('listCard').style.display = 'block'; $('addCard').style.display = 'block';
+    var pend = d.pending || [];
+    $('pendCard').style.display = pend.length ? 'block' : 'none';
+    $('pcnt').textContent = pend.length + '件';
+    $('pend').innerHTML = pend.map(function(r){
+      return '<div class="row"><div class="info"><div class="em">' + esc(r.email) + '</div>' + (r.name ? '<div class="nm">' + esc(r.name) + '</div>' : '') + '</div>'
+        + '<button class="ok" data-a="acl_approve" data-e="' + esc(r.email) + '">承認</button>'
+        + '<button class="del" data-a="acl_reject" data-e="' + esc(r.email) + '">却下</button></div>';
+    }).join('');
     $('cnt').textContent = rows.length + '件';
     $('rows').innerHTML = rows.length ? rows.map(function(r){
       var self = r.email === me;
@@ -101,6 +116,17 @@
       else say(j.message || '登録に失敗しました。', false);
     } catch (e) { say('通信に失敗しました。', false); }
     this.disabled = false;
+  };
+  $('pend').onclick = async function(ev){
+    var b = ev.target.closest('button[data-a]'); if (!b) return;
+    var email = b.getAttribute('data-e'), act = b.getAttribute('data-a');
+    if (act === 'acl_reject' && !confirm(email + ' の申請を却下します。よろしいですか？')) return;
+    b.disabled = true;
+    try {
+      var j = await call({ action: act, email: email });
+      if (j.status === 'success') { render(j.data); say(email + (act === 'acl_approve' ? ' を承認しました。' : ' の申請を却下しました。'), true); }
+      else { say(j.message || '処理に失敗しました。', false); b.disabled = false; }
+    } catch (e) { say('通信に失敗しました。', false); b.disabled = false; }
   };
   $('rows').onclick = async function(ev){
     var b = ev.target.closest('.del'); if (!b) return;
